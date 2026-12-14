@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>EY Reader</title>
+  <meta name="theme-color" content="#1a1512">
+  <meta name="description" content="Offline audiobook reader with natural voices and your own cloned voice.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="EY Reader">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== Welcome / onboarding ===== -->
+  <section id="view-welcome" class="view">
+    <div class="welcome">
+      <img src="./icon-192.png" alt="" class="logo">
+      <h1 class="app-name">EY Reader</h1>
+      <p class="muted">Turn your PDFs and books into audiobooks. Everything runs on your phone, even offline.</p>
+      <h2 class="q">How should your books be read to you?</h2>
+      <button class="choice" id="choose-normal">
+        <span class="choice-icon">🎧</span>
+        <span><strong>Normal voice</strong><br><small>Natural HD voices that work offline, or your phone's built-in voices.</small></span>
+      </button>
+      <button class="choice" id="choose-clone">
+        <span class="choice-icon">🎙️</span>
+        <span><strong>My cloned voice</strong><br><small>Record your voice in the studio, train it, and hear books in your own voice.</small></span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ===== Voice picker ===== -->
+  <section id="view-voices" class="view">
+    <header class="bar"><button class="icon-btn" data-back aria-label="Back">←</button><h2>Choose a voice</h2><span></span></header>
+    <div class="scroll pad">
+      <h3>Natural HD voices <span class="tag">offline</span></h3>
+      <p class="muted small">Download once (about 63 MB each, Wi-Fi recommended), then they work with no internet.</p>
+      <div id="neural-list" class="cards"></div>
+
+      <div id="custom-voice-card" class="card hidden"></div>
+
+      <h3 class="mt">Phone voices <span class="tag">instant</span></h3>
+      <p class="muted small">Built into your phone. No download, lighter, more robotic.</p>
+      <div class="card">
+        <select id="device-voice" class="select"></select>
+        <div class="row gap mt-s">
+          <button class="btn" id="device-preview">▶ Preview</button>
+          <button class="btn primary" id="device-use">Use this voice</button>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn primary wide" id="voices-continue">Continue to my library</button>
+    </div>
+  </section>
+
+  <!-- ===== Recording studio ===== -->
+  <section id="view-studio" class="view">
+    <header class="bar"><button class="icon-btn" data-back aria-label="Back">←</button><h2>Voice studio</h2><span></span></header>
+    <div class="scroll pad">
+      <div class="steps">
+        <div class="step"><b>1</b> Record the sentences below in a quiet room.</div>
+        <div class="step"><b>2</b> Export your voice pack and train a free Piper model on a computer.</div>
+        <div class="step"><b>3</b> Import the model here (.onnx + .onnx.json).</div>
+      </div>
+
+      <div class="progress-line"><span id="studio-count">0 / 40 recorded</span><span id="studio-idx" class="muted"></span></div>
+      <div class="pbar"><div id="studio-bar"></div></div>
+
+      <div class="card sentence-card">
+        <div id="studio-sentence" class="sentence"></div>
+        <div class="meter"><div id="meter-fill"></div></div>
+        <div id="meter-hint" class="muted small center">Tap the red button and read the sentence naturally.</div>
+        <div class="rec-row">
+          <button class="round" id="studio-prev" aria-label="Previous sentence">‹</button>
+          <button class="rec" id="studio-rec" aria-label="Record"><span></span></button>
+          <button class="round" id="studio-next" aria-label="Next sentence">›</button>
+        </div>
+        <div class="row gap center">
+          <button class="btn" id="studio-play" disabled>▶ Play back</button>
+          <button class="btn" id="studio-redo" disabled>↺ Re-record</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Export voice pack</h3>
+        <p class="muted small">A zip with your recordings as WAV files plus <code>metadata.csv</code> (LJSpeech format: <code>file|text</code>) and training notes. 40 sentences is the minimum; recording the extra sentences gives a better clone.</p>
+        <button class="btn primary wide" id="studio-export" disabled>Export voice pack (.zip)</button>
+        <div id="export-status" class="muted small mt-s"></div>
+      </div>
+
+      <div class="card">
+        <h3>Import my voice model</h3>
+        <p class="muted small">Pick both files from your trained Piper voice: <code>your-voice.onnx</code> and <code>your-voice.onnx.json</code>.</p>
+        <input type="file" id="model-input" multiple hidden>
+        <button class="btn wide" id="model-pick">Choose model files</button>
+        <div id="model-status" class="small mt-s"></div>
+      </div>
+
+      <div class="card">
+        <h3>While you wait</h3>
+        <p class="muted small">Until your own voice is ready, books are read with a normal voice.</p>
+        <button class="btn wide" id="studio-to-voices">Pick a normal voice</button>
+      </div>
+      <button class="btn primary wide" id="studio-continue">Continue to my library</button>
+    </div>
+  </section>
+
+  <!-- ===== Library ===== -->
+  <section id="view-library" class="view">
+    <header class="bar">
+      <h1 class="app-name brand">EY Reader</h1>
+      <span class="row">
+        <button class="icon-btn" id="theme-toggle" aria-label="Toggle light mode">☀︎</button>
+        <button class="icon-btn" id="open-settings" aria-label="Settings">⚙︎</button>
+      </span>
+    </header>
+    <div class="scroll pad">
+      <input type="file" id="book-input" accept=".pdf,.txt,.epub,application/pdf,text/plain,application/epub+zip" hidden>
+      <button class="btn primary wide big" id="add-book">＋ Add a book (PDF, EPUB, TXT)</button>
+      <div id="book-list" class="books"></div>
+      <div id="empty-lib" class="empty hidden">
+        <div class="empty-icon">📚</div>
+        <p>Your library is empty.<br>Add a PDF to start listening.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Reader ===== -->
+  <section id="view-reader" class="view">
+    <header class="bar">
+      <button class="icon-btn" data-back aria-label="Back to library">←</button>
+      <div class="titlebox"><div id="r-title" class="r-title"></div><div id="r-sub" class="muted small"></div></div>
+      <button class="icon-btn" id="r-voice" aria-label="Change voice">🗣</button>
+    </header>
+    <div id="r-text" class="reader-text"></div>
+    <div class="dock">
+      <div id="r-status" class="muted small center status"></div>
+      <div class="pbar thin"><div id="r-bar"></div></div>
+      <div class="chips">
+        <button class="chip" id="r-speed">1×</button>
+        <button class="chip" id="r-sleep">⏾ Sleep</button>
+        <button class="chip" id="r-voicechip">Voice</button>
+      </div>
+      <div class="controls">
+        <button class="ctl" id="r-prevpage" aria-label="Previous page">⏮</button>
+        <button class="ctl" id="r-prev" aria-label="Previous sentence">⟲</button>
+        <button class="ctl play" id="r-play" aria-label="Play">▶</button>
+        <button class="ctl" id="r-next" aria-label="Next sentence">⟳</button>
+        <button class="ctl" id="r-nextpage" aria-label="Next page">⏭</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Settings ===== -->
+  <section id="view-settings" class="view">
+    <header class="bar"><button class="icon-btn" data-back aria-label="Back">←</button><h2>Settings</h2><span></span></header>
+    <div class="scroll pad">
+      <div class="card">
+        <div class="setting"><span>Current voice</span><strong id="s-voice"></strong></div>
+        <button class="btn wide mt-s" id="s-voices">Change voice</button>
+        <button class="btn wide mt-s" id="s-studio">Voice studio (clone my voice)</button>
+        <button class="btn wide mt-s" id="s-onboard">Run first-time setup again</button>
+      </div>
+      <div class="card">
+        <div class="setting"><span>Light mode</span><label class="switch"><input type="checkbox" id="s-light"><span></span></label></div>
+        <div class="setting"><span>Default speed</span><select id="s-speed" class="select small-select"></select></div>
+      </div>
+      <div class="card">
+        <div class="setting"><span>Storage used</span><strong id="s-storage">…</strong></div>
+        <div class="setting"><span>Works offline</span><strong id="s-offline">…</strong></div>
+        <button class="btn wide mt-s danger" id="s-clear-cache">Delete downloaded voices</button>
+      </div>
+      <p class="muted small center" id="s-about"></p>
+    </div>
+  </section>
+</div>
+
+<!-- Sheet (sleep timer / speed) -->
+<div id="sheet" class="sheet hidden" role="dialog">
+  <div class="sheet-body">
+    <h3 id="sheet-title"></h3>
+    <div id="sheet-options" class="sheet-options"></div>
+    <button class="btn wide" id="sheet-close">Close</button>
+  </div>
+</div>
+
+<!-- Busy overlay -->
+<div id="busy" class="busy hidden"><div class="busy-box"><div class="spinner"></div><div id="busy-text">Working…</div><div class="pbar"><div id="busy-bar"></div></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<audio id="player" preload="auto" playsinline></audio>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
