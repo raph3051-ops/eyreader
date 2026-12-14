@@ -1,6 +1,6 @@
 // ===== Rename the app here (also update "name"/"short_name" in manifest.webmanifest) =====
 export const APP_NAME = 'EY Reader';
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 // Offline neural TTS engine (Piper/VITS). Same files @diffusionstudio/vits-web uses.
 export const ENGINE = {

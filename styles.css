@@ -138,3 +138,14 @@ h3 { font-size: 18px; margin: 18px 0 4px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .toast { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 14px; z-index: 40; max-width: 90vw; font-size: 15px; box-shadow: var(--shadow); }
 .ok { color: var(--ok); } .err { color: var(--danger); }
+
+.pages { position: fixed; inset: 0; background: var(--bg); z-index: 15; display: flex; flex-direction: column; }
+.pages.hidden { display: none; }
+.pg-tools { padding: 12px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
+.pg-goto { display: flex; gap: 8px; } .pg-goto .select { flex: 1; font-size: 17px; }
+.pg-list { flex: 1; overflow-y: auto; padding: 8px 12px calc(16px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+.pg-item { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 8px 0; color: var(--text); cursor: pointer; font: inherit; }
+.pg-item b { display: block; margin-bottom: 4px; color: var(--accent); }
+.pg-item span { color: var(--muted); font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pg-item.cur { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+#r-sub { cursor: pointer; text-decoration: underline dotted; }

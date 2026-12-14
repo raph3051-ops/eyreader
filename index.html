@@ -137,6 +137,7 @@
     <header class="bar">
       <button class="icon-btn" data-back aria-label="Back to library">←</button>
       <div class="titlebox"><div id="r-title" class="r-title"></div><div id="r-sub" class="muted small"></div></div>
+      <button class="icon-btn" id="r-pages" aria-label="All pages">📖</button>
       <button class="icon-btn" id="r-voice" aria-label="Change voice">🗣</button>
     </header>
     <div id="r-text" class="reader-text"></div>
@@ -184,6 +185,18 @@
 </div>
 
 <!-- Sheet (sleep timer / speed) -->
+<div id="pages" class="pages hidden" role="dialog" aria-label="All pages">
+  <header class="bar">
+    <button class="icon-btn" id="pg-close" aria-label="Close">✕</button>
+    <div class="titlebox"><div id="pg-title" class="r-title"></div><div id="pg-sub" class="muted small"></div></div>
+    <span style="width:44px"></span>
+  </header>
+  <div class="pg-tools">
+    <button class="btn wide" id="pg-continue"></button>
+    <div class="pg-goto"><input id="pg-num" type="number" inputmode="numeric" min="1" placeholder="Page number" class="select"><button class="btn" id="pg-go">Go</button></div>
+  </div>
+  <div id="pg-list" class="pg-list"></div>
+</div>
 <div id="sheet" class="sheet hidden" role="dialog">
   <div class="sheet-body">
     <h3 id="sheet-title"></h3>

@@ -86,7 +86,7 @@ async function getJSZip() { await loadScript(LIBS.JSZIP); return window.JSZip; }
 /* ---------------- Navigation ---------------- */
 let current = null;
 const backTarget = { voices: () => (S.onboarded ? 'settings' : 'welcome'), studio: () => (S.onboarded ? 'settings' : 'welcome'), reader: () => 'library', settings: () => 'library' };
-function show(name, push = true) {
+function show(name, push = true) { const _pg = document.getElementById("pages"); if (_pg && name !== "reader") _pg.classList.add("hidden");
   if (current === 'reader' && name !== 'reader') Player.pause();
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
   current = name;
@@ -699,7 +699,35 @@ async function openBook(id) {
   Player.rate = S.rate || 1; updateChips();
   renderPage(); show('reader');
   setMediaMeta();
+  openPages();
 }
+/* full book: every page listed, tap one to start reading there */
+function openPages() {
+  const word = R.book.type === 'PDF' ? 'Page' : 'Part'; const N = R.pages.length;
+  $('#pg-title').textContent = R.book.title; $('#pg-sub').textContent = `${N} ${word.toLowerCase()}s · tap one to read from there`;
+  const started = (R.book.progress || 0) > 0 && (R.page > 0 || R.sent > 0);
+  $('#pg-continue').textContent = started ? `▶ Continue from ${word.toLowerCase()} ${R.page + 1}` : `▶ Start from the beginning`;
+  $('#pg-num').max = N; $('#pg-num').value = ''; $('#pg-num').placeholder = `${word} number (1–${N})`;
+  $('#pg-list').innerHTML = R.pages.map((t, i) => {
+    const pv = (t || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return `<button class="pg-item${i === R.page ? ' cur' : ''}" data-p="${i}"><b>${word} ${i + 1}</b><span>${pv ? esc(pv) : '<i>No text on this page</i>'}</span></button>`;
+  }).join('');
+  $('#pages').classList.remove('hidden');
+  const cur = $('#pg-list .pg-item.cur'); if (cur) $('#pg-list').scrollTop = Math.max(0, cur.offsetTop - 120);
+}
+function closePages() { $('#pages').classList.add('hidden'); }
+function goPage(p) {
+  closePages(); p = Math.max(0, Math.min(R.pages.length - 1, p));
+  while (p < R.pages.length - 1 && !sentsOf(p).length) p++;
+  Player.jump(p, 0); Player.play();
+}
+$('#pg-list').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) goPage(+b.dataset.p); });
+$('#pg-continue').onclick = () => { closePages(); Player.play(); };
+$('#pg-go').onclick = () => { const n = parseInt($('#pg-num').value, 10); if (!n || n < 1 || n > R.pages.length) return toast(`Type a number from 1 to ${R.pages.length}`); goPage(n - 1); };
+$('#pg-num').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#pg-go').click(); });
+$('#pg-close').onclick = closePages;
+$('#r-pages').onclick = () => { openPages(); };
+$('#r-sub').onclick = () => { openPages(); };
 function renderPage() {
   const s = sentsOf(R.page);
   const el = $('#r-text');
