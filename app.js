@@ -179,6 +179,27 @@ const Breath = {
   },
 };
 function waitFor(ms, tok) { return new Promise((r) => setTimeout(r, ms)).then(() => tok === Player.token); }
+/* some PDFs (like many ebook PDFs) hide their text with a shifted font code, so "Library" comes out as "/LEUDU\".
+   Detect it by counting common English words and shift the letters back. */
+const COMMON = /\b(the|and|of|to|in|is|that|for|it|with|as|was|on|be|you|this|are|by|not|but|have|from|or|at|we|an|they|his|he|she|her|their|what|will|can)\b/gi;
+function engScore(t) { const w = Math.max(1, t.length / 6); const sp = (t.match(/ /g) || []).length / Math.max(1, t.length); if (t.length > 30 && sp < 0.08) return 0; return ((t.match(COMMON) || []).length) / w; }
+function shiftText(t, k) { let o = ''; for (const ch of t) { const c = ch.charCodeAt(0); const n = c + k; o += (c < 128 && n >= 32 && n <= 126) ? String.fromCharCode(n) : (c < 32 && ch !== '\n' ? ' ' : ch); } return o; }
+function fixGarbled(t) {
+  if (!t || t.length < 30) return t;
+  const base = engScore(t); if (base >= 0.06) return t;
+  let best = t, bs = base;
+  for (let k = -40; k <= 40; k++) { if (!k) continue; const d = shiftText(t, k); const sc = engScore(d); if (sc > bs) { bs = sc; best = d; } }
+  return bs >= 0.08 && bs > base * 2 ? best.replace(/[ \t]+/g, ' ').trim() : t;
+}
+function fixBookPages(pages) {
+  // find the shift once from the pages with the most text, then use it on every page
+  const sample = pages.slice().sort((a, b) => b.length - a.length).slice(0, 6).join(' ');
+  if (sample.length < 30 || engScore(sample) >= 0.06) return { pages, changed: false };
+  let bk = 0, bs = engScore(sample);
+  for (let k = -40; k <= 40; k++) { if (!k) continue; const sc = engScore(shiftText(sample, k)); if (sc > bs) { bs = sc; bk = k; } }
+  if (!bk || bs < 0.08) return { pages, changed: false };
+  return { pages: pages.map((p) => { const d = shiftText(p, bk).replace(/[ \t]+/g, ' ').trim(); return engScore(d) >= engScore(p) ? d : p; }), changed: true };
+}
 function cleanPageText(t) {
   return t.replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/\u00ad/g, '').replace(/\s*\n\s*/g, ' ').replace(/[ \t]+/g, ' ').trim();
 }
@@ -201,7 +222,8 @@ async function importPDF(file, onProg) {
     onProg && onProg(i / doc.numPages, `Reading page ${i} of ${doc.numPages}…`);
   }
   await doc.destroy();
-  return { title, type: 'PDF', pages };
+  const fx = fixBookPages(pages); if (fixGarbled(title) !== title) title = fixGarbled(title);
+  return { title, type: 'PDF', pages: fx.pages };
 }
 function chunkText(text, size = 3000) {
   const paras = text.split(/\n\s*\n/); const pages = []; let cur = '';
@@ -691,6 +713,7 @@ function upcomingTexts(n) {
 async function openBook(id) {
   const book = await DB.get('books', id); const t = await DB.get('texts', id);
   if (!book || !t) return toast('Book not found');
+  if (book.type === 'PDF' && !t.fixed) { const fx = fixBookPages(t.pages); t.fixed = 1; if (fx.changed) t.pages = fx.pages; DB.put('texts', t); }
   R.book = book; R.pages = t.pages; R.cache = new Map();
   R.page = Math.min(book.pos.page || 0, R.pages.length - 1); R.sent = book.pos.sent || 0;
   if (R.sent >= sentsOf(R.page).length) { const n = nextPos(R.page, -1); if (n) { R.page = n.page; R.sent = n.sent; } }
