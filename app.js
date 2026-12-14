@@ -8,7 +8,7 @@ const VOICE_CACHE = 'vr-voices-v1';
 const ENGINE_CACHE = 'vr-engine-v1';
 
 /* ---------------- Settings ---------------- */
-const DEFAULTS = { onboarded: false, mode: 'device', neuralVoice: null, deviceVoice: null, rate: 1, theme: 'dark', wantsClone: false };
+const DEFAULTS = { onboarded: false, mode: 'device', neuralVoice: null, deviceVoice: null, rate: 1, theme: 'dark', wantsClone: false, breath: true };
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('vr.settings') || '{}'));
 const saveSettings = () => localStorage.setItem('vr.settings', JSON.stringify(S));
 
@@ -135,6 +135,50 @@ function splitSentences(text) {
   }
   return merged.filter((s) => /[\p{L}\p{N}]/u.test(s));
 }
+/* natural reading: split a sentence into clauses at , ; : — and give each a pause like a person would */
+function endGap(t) {
+  const q = /["'”’)\]]\s*$/.test(t); const c = t.replace(/["'”’)\]\s]+$/, '');
+  let g = 200;
+  if (/(\.\.\.|…)$/.test(c)) g = 720;
+  else if (/[!?]$/.test(c)) g = 560;
+  else if (/\.$/.test(c)) g = 480;
+  else if (/[;:]$/.test(c)) g = 380;
+  else if (/[—–-]$/.test(c)) g = 320;
+  else if (/,$/.test(c)) g = 270;
+  return g + (q ? 120 : 0);
+}
+const clauseCache = new Map();
+function clausesOf(sent) {
+  if (clauseCache.has(sent)) return clauseCache.get(sent);
+  let parts = sent.split(/(?<=[,;:—–])\s+|\s+(?=[“"](?=\S))|(?<=\S[”"])\s+/u).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  for (const x of parts) {
+    if (out.length && (out[out.length - 1].length < 14 || x.length < 8) && !/[;:]$/.test(out[out.length - 1])) out[out.length - 1] += ' ' + x;
+    else out.push(x);
+  }
+  const res = out.filter((x) => /[\p{L}\p{N}]/u.test(x)).map((x) => ({ text: x, gap: endGap(x) }));
+  if (!res.length) res.push({ text: sent, gap: endGap(sent) });
+  if (clauseCache.size > 400) clauseCache.clear();
+  clauseCache.set(sent, res); return res;
+}
+/* soft breath between sentences, made on the phone (no file) */
+const Breath = {
+  ctx: null, chars: 0,
+  unlock() { try { if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); } if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) {} },
+  play(ms) {
+    try {
+      if (!this.ctx) return; const c = this.ctx, d = Math.min(0.55, Math.max(0.28, ms / 1000 * 0.75));
+      const n = Math.floor(c.sampleRate * d), b = c.createBuffer(1, n, c.sampleRate), a = b.getChannelData(0);
+      let l = 0; for (let i = 0; i < n; i++) { l = 0.97 * l + 0.03 * (Math.random() * 2 - 1); a[i] = l * 6; }
+      const src = c.createBufferSource(); src.buffer = b;
+      const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.7;
+      const g = c.createGain(), t = c.currentTime;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + d * 0.45); g.gain.linearRampToValueAtTime(0.0001, t + d);
+      src.connect(f); f.connect(g); g.connect(c.destination); src.start(t); src.stop(t + d + 0.02);
+    } catch (e) {}
+  },
+};
+function waitFor(ms, tok) { return new Promise((r) => setTimeout(r, ms)).then(() => tok === Player.token); }
 function cleanPageText(t) {
   return t.replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/\u00ad/g, '').replace(/\s*\n\s*/g, ' ').replace(/[ \t]+/g, ' ').trim();
 }
@@ -353,19 +397,21 @@ async function downloadVoice(key, onProg) {
 function deviceVoices() {
   if (!('speechSynthesis' in window)) return [];
   const v = speechSynthesis.getVoices();
-  return v.slice().sort((a, b) => (b.lang.startsWith('en') - a.lang.startsWith('en')) || a.name.localeCompare(b.name));
+  const q = (x) => (/premium|enhanced|neural|natural/i.test(x.name) ? 2 : GOOD_VOICE.test(x.name) ? 1 : 0);
+  return v.slice().sort((a, b) => (b.lang.startsWith('en') - a.lang.startsWith('en')) || (q(b) - q(a)) || a.name.localeCompare(b.name));
 }
-function findDeviceVoice() { const vs = deviceVoices(); return vs.find((v) => v.voiceURI === S.deviceVoice) || vs.find((v) => v.lang.startsWith('en') && v.default) || vs.find((v) => v.lang.startsWith('en')) || vs[0] || null; }
+const GOOD_VOICE = /premium|enhanced|neural|natural|wavenet|siri|google|samantha|ava|zoe|evan|daniel|serena/i;
+function findDeviceVoice() { const vs = deviceVoices(); return vs.find((v) => v.voiceURI === S.deviceVoice) || vs.find((v) => v.lang.startsWith('en') && /premium|enhanced|neural|natural/i.test(v.name)) || vs.find((v) => v.lang.startsWith('en') && GOOD_VOICE.test(v.name)) || vs.find((v) => v.lang.startsWith('en') && v.default) || vs.find((v) => v.lang.startsWith('en')) || vs[0] || null; }
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (current === 'voices') fillDeviceSelect(); };
 function fillDeviceSelect() {
   const sel = $('#device-voice'); const vs = deviceVoices(); const cur = findDeviceVoice();
-  sel.innerHTML = vs.length ? vs.map((v) => `<option value="${esc(v.voiceURI)}" ${cur && v.voiceURI === cur.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('') : '<option>No phone voices found</option>';
+  sel.innerHTML = vs.length ? vs.map((v) => `<option value="${esc(v.voiceURI)}" ${cur && v.voiceURI === cur.voiceURI ? 'selected' : ''}>${/premium|enhanced|neural|natural/i.test(v.name) ? '★ ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('') : '<option>No phone voices found</option>';
 }
 function speakDevice(text, rate) {
   return new Promise((res, rej) => {
     const u = new SpeechSynthesisUtterance(text); const v = findDeviceVoice();
     if (v) { u.voice = v; u.lang = v.lang; }
-    u.rate = rate; u.onend = () => res(); u.onerror = (e) => (e.error === 'interrupted' || e.error === 'canceled') ? res('cancel') : rej(new Error(e.error));
+    u.rate = Math.max(0.5, rate * 0.95); u.pitch = 1; u.onend = () => res(); u.onerror = (e) => (e.error === 'interrupted' || e.error === 'canceled') ? res('cancel') : rej(new Error(e.error));
     speechSynthesis.speak(u);
   });
 }
@@ -637,8 +683,9 @@ function nextPos(page, sent, n = 1) {
 }
 function upcomingTexts(n) {
   const out = []; let pos = { page: R.page, sent: R.sent };
-  if (sentsOf(R.page)[R.sent]) out.push(sentsOf(R.page)[R.sent]);
-  for (let i = 0; i < n; i++) { pos = nextPos(pos.page, pos.sent); if (!pos) break; out.push(sentsOf(pos.page)[pos.sent]); }
+  const add = (t) => { if (t) for (const c of clausesOf(t)) out.push(c.text); };
+  add(sentsOf(R.page)[R.sent]);
+  for (let i = 0; i < n; i++) { pos = nextPos(pos.page, pos.sent); if (!pos) break; add(sentsOf(pos.page)[pos.sent]); }
   return out;
 }
 async function openBook(id) {
@@ -688,7 +735,7 @@ const Player = {
   async play() {
     if (this.playing) return;
     if (!sentsOf(R.page).length) { const n = nextPos(R.page, -1); if (!n) return toast('Nothing to read'); R.page = n.page; R.sent = n.sent; renderPage(); }
-    this.playing = true; this.setPlayingUI();
+    this.playing = true; this.setPlayingUI(); Breath.unlock();
     if (this.mode() !== 'device' && !audio.src) { audio.src = SILENT_WAV; audio.play().catch(() => {}); } // unlock audio inside the tap (iOS)
     this.speak();
   },
@@ -700,29 +747,36 @@ const Player = {
   toggle() { this.playing ? this.pause() : this.play(); },
   async speak() {
     const tok = ++this.token; const text = sentsOf(R.page)[R.sent];
-    if (!text) return this.advance(tok);
+    if (!text) return this.advance(tok, 0);
     highlight();
-    const mode = this.mode();
+    const mode = this.mode(); const cl = clausesOf(text);
     try {
       if (mode === 'device') {
         if (!('speechSynthesis' in window)) throw new Error('No phone voices available');
         this.status('');
-        const r = await speakDevice(text, this.rate);
-        if (tok !== this.token || r === 'cancel') return;
-        return this.advance(tok);
+        for (let i = 0; i < cl.length; i++) {
+          const r = await speakDevice(cl[i].text, this.rate);
+          if (tok !== this.token || r === 'cancel') return;
+          if (i < cl.length - 1 && !(await waitFor(cl[i].gap / this.rate, tok))) return;
+        }
+        return this.advance(tok, cl[cl.length - 1].gap, text);
       }
       const key = mode === 'custom' ? 'custom' : S.neuralVoice;
       if (Neural.loadedKey !== key) this.status('Loading voice…');
       await Neural.ensure(key);
       if (tok !== this.token) return;
-      Neural.want(upcomingTexts(2)); // current + prefetch next 2 sentences
-      const t0 = Date.now(); const st = setTimeout(() => tok === this.token && this.status('Preparing audio…'), 350);
-      const url = await Neural.get(text); clearTimeout(st);
-      if (tok !== this.token) return;
-      this.status(''); void t0;
-      this.ignorePause = Date.now() + 600; audio.src = url; audio.playbackRate = this.rate; audio.preservesPitch = true; audio.webkitPreservesPitch = true;
-      audio.onended = () => { if (tok === this.token) this.advance(tok); };
-      await audio.play();
+      for (let i = 0; i < cl.length; i++) {
+        Neural.want(upcomingTexts(2).slice(i)); // this clause + what follows
+        const st = setTimeout(() => tok === this.token && this.status('Preparing audio…'), 350);
+        const url = await Neural.get(cl[i].text); clearTimeout(st);
+        if (tok !== this.token) return;
+        this.status('');
+        this.ignorePause = Date.now() + 600; audio.src = url; audio.playbackRate = this.rate; audio.preservesPitch = true; audio.webkitPreservesPitch = true;
+        await new Promise((res, rej) => { audio.onended = () => res(); audio.play().catch(rej); });
+        if (tok !== this.token) return;
+        if (i < cl.length - 1 && !(await waitFor(cl[i].gap / this.rate, tok))) return;
+      }
+      return this.advance(tok, cl[cl.length - 1].gap, text);
     } catch (e) {
       if (tok !== this.token) return;
       console.warn(e);
@@ -730,8 +784,15 @@ const Player = {
       this.pause(); toast('Playback error: ' + e.message, 5000);
     }
   },
-  advance(tok) {
+  async advance(tok, gap = 0, said = '') {
     if (tok !== this.token || !this.playing) return;
+    const n0 = nextPos(R.page, R.sent);
+    if (gap && n0) {
+      if (n0.page !== R.page) gap += 500; // short rest when turning the page
+      Breath.chars += said.length;
+      if (S.breath !== false && gap >= 450 && (Breath.chars > 160 || n0.page !== R.page)) { Breath.chars = 0; Breath.play(gap); }
+      if (!(await waitFor(gap / this.rate, tok)) || !this.playing) return;
+    }
     const n = nextPos(R.page, R.sent);
     if (!n) { this.pause(); R.sent = sentsOf(R.page).length; updateProgress(); R.book.progress = 1; DB.put('books', R.book); toast('You finished the book 🎉'); return; }
     const pageChanged = n.page !== R.page;
@@ -812,7 +873,7 @@ function setMediaMeta() {
 
 /* ---------------- Settings view ---------------- */
 async function renderSettings() {
-  $('#s-voice').textContent = voiceLabel();
+  $('#s-voice').textContent = voiceLabel(); if ($('#s-breath')) $('#s-breath').checked = S.breath !== false;
   $('#s-speed').innerHTML = SPEEDS.map((v) => `<option value="${v}" ${v === (S.rate || 1) ? 'selected' : ''}>${v}×</option>`).join('');
   $('#s-about').textContent = `${APP_NAME} v${VERSION} · your books and voice never leave this phone`;
   if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); $('#s-storage').textContent = `${(e.usage / 1e6).toFixed(0)} MB`; }
@@ -822,6 +883,7 @@ async function renderSettings() {
 $('#s-voices').onclick = () => show('voices');
 $('#s-studio').onclick = () => show('studio');
 $('#s-onboard').onclick = () => show('welcome');
+$('#s-breath') && ($('#s-breath').onchange = (e) => { S.breath = e.target.checked; saveSettings(); });
 $('#s-light').onchange = (e) => { S.theme = e.target.checked ? 'light' : 'dark'; saveSettings(); applyTheme(); };
 $('#s-speed').onchange = (e) => { S.rate = +e.target.value; Player.rate = S.rate; saveSettings(); };
 $('#s-clear-cache').onclick = async () => {

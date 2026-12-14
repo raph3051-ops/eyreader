@@ -1,5 +1,5 @@
 // VoiceReader service worker: offline app shell + cached CDN libraries.
-const VERSION = 'vr-1.0.2';
+const VERSION = 'vr-1.1.0';
 const SHELL_CACHE = 'vr-shell-' + VERSION;
 const CDN_CACHE = 'vr-cdn-v1';           // pdf.js, jszip, onnxruntime, piper wasm (versioned URLs, safe to keep)
 const KEEP = [SHELL_CACHE, CDN_CACHE, 'vr-engine-v1', 'vr-voices-v1'];
